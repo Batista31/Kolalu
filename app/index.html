@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#efe6d4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Venu – Flute Sargam</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Venu<small id="hdrRaaga"></small></div>
+  <div class="seg" id="shruthiTop"><span class="thumb"></span><button data-s="E">E</button><button data-s="D#">D#</button></div>
+  <button class="pill" id="droneBtn">Drone</button>
+</header>
+
+<main>
+  <!-- LISTEN -->
+  <section class="tab active" id="tab-listen">
+    <div class="card tuner">
+      <div class="big idle" id="tSwara"><span class="sw t-full">S</span></div>
+      <div class="meter"><span class="zone"></span><span class="tick" style="left:0"></span><span class="tick" style="left:50%"></span><span class="tick" style="left:100%"></span><span class="needle" id="tNeedle"></span></div>
+      <div class="readout" id="tRead">Tap start and play a note</div>
+      <div id="tFinger"></div>
+      <div class="breath" id="tBreath"></div>
+    </div>
+    <button class="btn dark block" id="micBtn">Start listening</button>
+
+    <h3>Raaga</h3>
+    <select id="listenRaaga"></select>
+
+    <h3>Write down a tune</h3>
+    <div class="card">
+      <p class="sub" style="margin-top:0">Play, sing or hum. The swaras are written down for you.</p>
+      <div class="row">
+        <button class="btn brown grow" id="recBtn">Record</button>
+        <label class="inline"><input type="checkbox" id="recFit" checked> Singing</label>
+      </div>
+      <div id="recOut"></div>
+      <div class="row" id="recActions" style="margin-top:12px;display:none">
+        <button class="btn grow" id="recPractice">Practise</button>
+        <button class="btn grow" id="recSave">Save</button>
+        <button class="btn dark grow" id="recAI">Find raaga</button>
+      </div>
+      <div id="recAIout"></div>
+    </div>
+  </section>
+
+  <!-- SWARAS -->
+  <section class="tab" id="tab-notes">
+    <h2 class="title">Swaras</h2>
+    <p class="sub">Tap a swara for its fingering.</p>
+    <div class="legend" style="margin-bottom:14px"><span><i style="background:var(--ink)"></i>Full fingers</span><span><i style="background:var(--half)"></i>Half hole</span><span><i style="background:var(--cross)"></i>Cross fingering</span></div>
+    <div class="seg wide" id="sthayiSeg" style="margin-bottom:14px"><span class="thumb"></span><button data-o="-1">Low</button><button data-o="0" class="on">Middle</button><button data-o="1">High</button></div>
+    <div class="grid" id="notesGrid"></div>
+
+    <h3>Practice</h3>
+    <select id="quizRaaga"></select>
+    <div class="row" style="margin-top:10px">
+      <button class="btn dark grow" id="quizPlayBtn">Play the swara</button>
+      <button class="btn grow" id="quizEarBtn">Ear training</button>
+    </div>
+    <div id="quizArea"></div>
+  </section>
+
+  <!-- RAAGAS -->
+  <section class="tab" id="tab-raagas">
+    <h2 class="title">Raagas</h2>
+    <input type="search" id="raagaSearch" placeholder="Search raaga" style="margin:6px 0 14px">
+    <div class="list" id="raagaList"></div>
+  </section>
+
+  <!-- SONGS -->
+  <section class="tab" id="tab-songs">
+    <h2 class="title">Songs</h2>
+    <p class="sub">Type any song to get its flute notation.</p>
+    <input type="text" id="songQuery" placeholder="Song name, film or composer">
+    <button class="btn dark block" id="songGo" style="margin-top:10px">Get notation</button>
+    <div id="songOut"></div>
+
+    <h3>My songs</h3>
+    <div id="savedSongs"></div>
+    <button class="btn ghost" id="newSongBtn" style="margin-top:10px">Write notation</button>
+
+    <h3>More</h3>
+    <div class="card">
+      <details>
+        <summary>Notes from an audio file</summary>
+        <div>
+          <p class="sub" style="margin-top:10px">Choose a recording. On device works best for solo flute or singing. The AI option handles full songs.</p>
+          <input type="file" id="audioFile" accept="audio/*,video/*">
+          <input type="text" id="audioHint" placeholder="Hint: song or raaga (optional)" style="margin-top:10px">
+          <div class="row" style="margin-top:10px"><button class="btn grow" id="fileLocal">On device</button><button class="btn dark grow" id="fileAI">With AI</button></div>
+          <div id="fileOut"></div>
+        </div>
+      </details>
+    </div>
+    <div class="card">
+      <details>
+        <summary>Ask the teacher</summary>
+        <div>
+          <textarea id="askQ" placeholder="Which raaga is this song in? How do I play a gamaka on G?" style="margin-top:10px;font-family:var(--sans);font-size:15px"></textarea>
+          <button class="btn dark" id="askBtn" style="margin-top:10px">Ask</button>
+          <div id="askOut" class="answer"></div>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="tab" id="tab-settings">
+    <h2 class="title">Settings</h2>
+    <h3>Flute</h3>
+    <div class="card">
+      <div class="seg wide" id="shruthiSeg"><span class="thumb"></span><button data-s="E">E flute</button><button data-s="D#">D# flute</button></div>
+      <div class="row" style="margin-top:16px"><span class="grow small">Fine tune</span><span class="small muted" id="fineVal">0 cents</span></div>
+      <input type="range" id="fine" min="-60" max="60" step="1">
+      <button class="btn block" id="calibBtn" style="margin-top:12px">Calibrate: play your Sa</button>
+      <div id="calibOut" class="small muted" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:14px"><span class="grow small">Sa an octave lower</span><input type="checkbox" id="octLow"></div>
+    </div>
+    <h3>Swara labels</h3>
+    <div class="seg wide" id="nameSeg"><span class="thumb"></span><button data-n="short">S R G</button><button data-n="long">Sa Ri Ga</button></div>
+
+    <h3>AI key</h3>
+    <div class="card">
+      <p class="sub" style="margin-top:0">Free Google Gemini key from <b>aistudio.google.com/apikey</b>. It's stored only on this phone.</p>
+      <input type="password" id="aiKey" placeholder="Paste key">
+      <div class="row" style="margin-top:10px"><select id="aiModel" class="grow"><option value="gemini-flash-latest">gemini-flash-latest</option></select><button class="btn" id="aiTest">Test</button></div>
+      <div id="aiTestOut" class="small muted" style="margin-top:8px"></div>
+    </div>
+
+    <h3>Fingerings</h3>
+    <div class="card">
+      <details>
+        <summary>Edit my fingerings</summary>
+        <div>
+          <p class="sub" style="margin-top:10px">Tap a hole: closed → half → open. Hole 1 is nearest your mouth.</p>
+          <div id="fingerEdit"></div>
+          <button class="btn" id="fingerReset" style="margin-top:12px">Reset</button>
+        </div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-tab="listen" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Listen</button>
+  <button data-tab="notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="9" width="20" height="6" rx="3"/><circle cx="8" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="16" cy="12" r="1"/></svg>Swaras</button>
+  <button data-tab="raagas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 19h4v-4h4v-4h4V7h4V3"/></svg>Raagas</button>
+  <button data-tab="songs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Songs</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
+</nav>
+
+<!-- Raaga page -->
+<div class="page" id="raagaPage">
+  <div class="phead"><button class="icon-btn" data-close="raagaPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="t" id="rpTitle"></div></div>
+  <main id="rpBody"></main>
+</div>
+
+<!-- Practice page -->
+<div class="page up" id="player">
+  <div class="phead"><button class="icon-btn" id="pClose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="t" id="pTitle"></div><button class="pill" id="pDrone">Drone</button></div>
+  <main>
+    <div class="tl" id="pTL"><div class="tl-track" id="tlTrack"></div><div class="tl-head"></div><div class="tl-time" id="tlTime"></div></div>
+    <div class="now">
+      <div class="big" id="pNow"></div>
+      <div id="pFinger"></div>
+      <div class="breath" id="pBreath"></div>
+      <div class="next" id="pNext"></div>
+    </div>
+    <div class="status" id="pStatus"></div>
+    <div class="row" style="margin:14px 0 10px">
+      <button class="btn grow" id="pPlay">Listen</button>
+      <button class="btn dark grow" id="pFollow">Play along</button>
+    </div>
+    <div class="row"><span class="small muted">Slow</span><input type="range" id="pTempo" min="30" max="160" value="70" class="grow" style="width:auto"><span class="small muted">Fast</span>
+      <label class="inline" style="margin-left:6px"><input type="checkbox" id="pLoop"> Loop</label></div>
+    <div class="card" style="margin-top:16px"><div id="pSheet"></div></div>
+    <div id="pExtra"></div>
+  </main>
+</div>
+
+<!-- Note detail sheet -->
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+
+<div class="toast" id="toast"></div>
+
+<script src="data.js"></script>
+<script src="audio.js"></script>
+<script src="ai.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

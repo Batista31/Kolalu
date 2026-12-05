@@ -1,0 +1,16 @@
+# build output
+android/build/
+*.zip
+
+# signing key - keep it safe locally, never commit it
+*.jks
+*.keystore
+
+# personal recordings
+*.mpeg
+*.mp3
+
+
+# unzipped copy of the app
+Venu-flute-app/
+*.idsig

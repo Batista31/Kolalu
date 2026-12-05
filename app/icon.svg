@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#efe6d4"/>
+  <g transform="rotate(-35 256 256)">
+    <rect x="46" y="226" width="420" height="60" rx="30" fill="#6b4423"/>
+    <circle cx="100" cy="256" r="13" fill="#efe6d4"/>
+    <circle cx="200" cy="256" r="12" fill="#efe6d4"/><circle cx="244" cy="256" r="12" fill="#efe6d4"/><circle cx="288" cy="256" r="12" fill="#efe6d4"/>
+    <circle cx="340" cy="256" r="12" fill="#efe6d4"/><circle cx="384" cy="256" r="12" fill="#efe6d4"/><circle cx="428" cy="256" r="12" fill="#efe6d4"/>
+  </g>
+  <text x="256" y="440" font-family="Georgia, serif" font-size="90" fill="#1c1814" text-anchor="middle">स</text>
+</svg>
