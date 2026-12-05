@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Venu.apk from ../app without Gradle.
+# Builds Kolalu.apk from ../app without Gradle.
 # Needs: JDK 17, Android SDK build-tools 34.0.0 and platforms/android-34.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,7 +9,7 @@ SDK="${SDK//\\//}"
 BT="$SDK/build-tools/34.0.0"
 JAR="$SDK/platforms/android-34/android.jar"
 OUT=build
-KEYSTORE="${KEYSTORE:-venu-release.jks}"
+KEYSTORE="${KEYSTORE:-kolalu-release.jks}"
 KEYPASS="${KEYPASS:-venuflute}"
 
 rm -rf "$OUT" && mkdir -p "$OUT/res/mipmap-xxxhdpi" "$OUT/res/mipmap-xxhdpi" "$OUT/assets/www" "$OUT/classes" "$OUT/dex" "$OUT/compiled"
@@ -36,9 +36,9 @@ EOF
 
 # 5. align + sign (the key is created once; keep it to install updates over the old app)
 if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -keystore "$KEYSTORE" -alias venu -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass "$KEYPASS" -keypass "$KEYPASS" -dname "CN=Venu, O=Venu, C=IN"
+  keytool -genkeypair -keystore "$KEYSTORE" -alias kolalu -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass "$KEYPASS" -keypass "$KEYPASS" -dname "CN=Kolalu, O=Kolalu, C=IN"
 fi
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-"$BT/apksigner.bat" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYPASS" --key-pass "pass:$KEYPASS" --out ../Venu.apk "$OUT/aligned.apk"
-"$BT/apksigner.bat" verify ../Venu.apk && echo "Built ../Venu.apk"
+"$BT/apksigner.bat" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYPASS" --key-pass "pass:$KEYPASS" --out ../Kolalu.apk "$OUT/aligned.apk"
+"$BT/apksigner.bat" verify ../Kolalu.apk && echo "Built ../Kolalu.apk"

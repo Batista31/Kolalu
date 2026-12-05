@@ -2,13 +2,19 @@ package com.venu.flute;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -18,12 +24,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Venu: wraps the web app (assets/www) in a WebView.
+ * Kolalu: wraps the web app (assets/www) in a WebView.
  * Files are served from https://appassets.androidplatform.net/ so the page is a secure
  * context and can use the microphone.
  */
@@ -54,7 +63,7 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setUserAgentString(s.getUserAgentString() + " VenuApp/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " KolaluApp/1.1");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -117,8 +126,53 @@ public class MainActivity extends Activity {
             }
         });
 
+        web.addJavascriptInterface(new Bridge(), "KolaluAndroid");
+
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    /** Lets the page save exported artifacts to Downloads/Kolalu and share them. */
+    private class Bridge {
+        @JavascriptInterface
+        public String saveFile(String name, String mime, String base64, boolean share) {
+            try {
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                Uri uri;
+                String where;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    v.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kolalu");
+                    uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) return "";
+                    OutputStream os = getContentResolver().openOutputStream(uri);
+                    os.write(data); os.close();
+                    where = "Downloads/Kolalu";
+                } else {
+                    File dir = new File(getExternalFilesDir(null), "Kolalu");
+                    dir.mkdirs();
+                    File f = new File(dir, name);
+                    FileOutputStream os = new FileOutputStream(f);
+                    os.write(data); os.close();
+                    uri = null;
+                    where = f.getAbsolutePath();
+                }
+                if (share && uri != null) {
+                    final Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(mime);
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        try { startActivity(Intent.createChooser(send, "Share")); } catch (Exception ignored) { }
+                    } });
+                }
+                return where;
+            } catch (Exception e) {
+                return "";
+            }
+        }
     }
 
     private static String mime(String p) {
@@ -155,7 +209,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         // Let the page close an open sheet / page first; leave the app only from the main screen.
-        web.evaluateJavascript("window.venuBack ? venuBack() : false", new ValueCallback<String>() {
+        web.evaluateJavascript("window.kolaluBack ? kolaluBack() : false", new ValueCallback<String>() {
             @Override public void onReceiveValue(String value) {
                 if (!"true".equals(value)) finish();
             }

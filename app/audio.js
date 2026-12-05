@@ -1,7 +1,7 @@
 // ---------- Audio: pitch detection, flute synth, shruthi drone ----------
 let AC = null;
 function ac() {
-  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (!AC) { const C = window.AudioContext || window.webkitAudioContext; try { AC = new C({ latencyHint: 'playback' }); } catch (e) { AC = new C(); } }
   if (AC.state === 'suspended') AC.resume();
   return AC;
 }
@@ -66,65 +66,137 @@ const Mic = {
   }
 };
 
-// Flute-like synth
-function playTone(freq, when = 0, dur = 0.6, vol = 0.35) {
+// ---------- Flute tone ----------
+// Each note is rendered once (offline) into a clean buffer and then just played back.
+// No live oscillator stacks, so no crackling on phones.
+let MASTER = null;
+function out() {
   const ctx = ac();
-  const t0 = ctx.currentTime + when;
-  const out = ctx.createGain();
-  out.gain.setValueAtTime(0, t0);
-  out.gain.linearRampToValueAtTime(vol, t0 + 0.06);
-  out.gain.setValueAtTime(vol, t0 + Math.max(0.07, dur - 0.08));
-  out.gain.linearRampToValueAtTime(0, t0 + dur);
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(6000, freq * 4);
-  out.connect(lp); lp.connect(ctx.destination);
-  // vibrato
-  const vib = ctx.createOscillator(), vibG = ctx.createGain();
-  vib.frequency.value = 5; vibG.gain.value = freq * 0.004;
-  vib.connect(vibG);
-  [[1, 1], [2, 0.18], [3, 0.06]].forEach(([h, g]) => {
-    const o = ctx.createOscillator(), og = ctx.createGain();
-    o.type = 'sine'; o.frequency.value = freq * h; og.gain.value = g;
-    vibG.connect(o.frequency);
-    o.connect(og); og.connect(out);
-    o.start(t0); o.stop(t0 + dur + 0.05);
-  });
-  vib.start(t0); vib.stop(t0 + dur + 0.05);
-  // breath noise
-  const nb = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-  const nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * 0.04;
-  const ns = ctx.createBufferSource(); ns.buffer = nb;
-  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = 2;
-  ns.connect(bp); bp.connect(out); ns.start(t0);
+  if (!MASTER) {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -12; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.005; comp.release.value = 0.25;
+    const g = ctx.createGain(); g.gain.value = 0.9;
+    comp.connect(g); g.connect(ctx.destination);
+    MASTER = comp;
+  }
+  return MASTER;
 }
+const TONES = new Map();
+const ACTIVE = new Set();
+async function renderFlute(freq, dur) {
+  const sr = 44100, T = dur + 0.3, len = Math.ceil(T * sr);
+  const oc = new OfflineAudioContext(1, len, sr);
+  // bamboo-flute spectrum: strong fundamental, soft upper partials
+  const real = new Float32Array([0, 0, 0, 0, 0, 0, 0]);
+  const imag = new Float32Array([0, 1, 0.13, 0.05, 0.02, 0.008, 0.003]);
+  const osc = oc.createOscillator();
+  osc.setPeriodicWave(oc.createPeriodicWave(real, imag));
+  osc.frequency.setValueAtTime(freq * Math.pow(2, -18 / 1200), 0);   // small scoop into the note
+  osc.frequency.exponentialRampToValueAtTime(freq, 0.09);
+  const vib = oc.createOscillator(); vib.frequency.value = 5.3;          // gentle, delayed vibrato
+  const vibG = oc.createGain();
+  const vs = Math.min(0.4, dur * 0.5);
+  vibG.gain.setValueAtTime(0, 0); vibG.gain.setValueAtTime(0, vs); vibG.gain.linearRampToValueAtTime(freq * 0.004, Math.max(vs + 0.01, Math.min(1, dur)));
+  vib.connect(vibG); vibG.connect(osc.frequency);
+  const env = oc.createGain();
+  const rel = Math.max(0.1, dur - 0.03);
+  env.gain.setValueAtTime(0.0001, 0);
+  env.gain.exponentialRampToValueAtTime(1, 0.06);
+  env.gain.linearRampToValueAtTime(0.82, 0.22);
+  env.gain.setValueAtTime(0.82, rel);
+  env.gain.exponentialRampToValueAtTime(0.0001, rel + 0.22);
+  osc.connect(env);
+  // breath: a soft "chiff" at the start and a little air underneath
+  const nb = oc.createBuffer(1, len, sr), nd = nb.getChannelData(0);
+  for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
+  const ns = oc.createBufferSource(); ns.buffer = nb;
+  const bp = oc.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, freq * 2.2); bp.Q.value = 1.4;
+  const ng = oc.createGain();
+  ng.gain.setValueAtTime(0.0001, 0);
+  ng.gain.exponentialRampToValueAtTime(0.09, 0.025);
+  ng.gain.exponentialRampToValueAtTime(0.018, 0.16);
+  ng.gain.setValueAtTime(0.018, rel);
+  ng.gain.exponentialRampToValueAtTime(0.0001, rel + 0.18);
+  ns.connect(bp); bp.connect(ng);
+  const lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(8000, freq * 5); lp.Q.value = 0.4;
+  env.connect(lp); ng.connect(lp); lp.connect(oc.destination);
+  osc.start(0); vib.start(0); ns.start(0);
+  osc.stop(T); vib.stop(T);
+  const buf = await oc.startRendering();
+  const ch = buf.getChannelData(0); let pk = 0;
+  for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > pk) pk = a; }
+  if (pk > 0) { const k = 0.55 / pk; for (let i = 0; i < ch.length; i++) ch[i] *= k; }
+  return buf;
+}
+function prepareTone(freq, dur) {
+  const key = Math.round(freq * 4) + '_' + Math.round(dur * 20);
+  if (!TONES.has(key)) {
+    if (TONES.size > 300) TONES.delete(TONES.keys().next().value);
+    TONES.set(key, renderFlute(freq, Math.round(dur * 20) / 20));
+  }
+  return TONES.get(key);
+}
+function playTone(freq, when = 0, dur = 0.6, vol = 0.9) {
+  const ctx = ac(), target = ctx.currentTime + when;
+  return prepareTone(freq, dur).then(buf => {
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = vol;
+    src.connect(g); g.connect(out());
+    src.start(Math.max(target, ctx.currentTime + 0.01));
+    ACTIVE.add(src); src.onended = () => ACTIVE.delete(src);
+  });
+}
+function stopTones() { ACTIVE.forEach(s => { try { s.stop(); } catch (e) {} }); ACTIVE.clear(); }
 
-// Shruthi box drone: Sa (low), Pa, Sa, Sa'
+// ---------- Shruthi drone (tanpura-like), rendered once as a seamless loop ----------
+const DRONES = new Map();
+async function renderDrone(sa) {
+  const sr = 44100, T = 8, oc = new OfflineAudioContext(2, sr * T, sr);
+  const base = sa / 2;
+  const strings = [[base * 0.75, 0.55, -0.4], [base, 0.7, 0.3], [base, 0.6, -0.1], [base * 0.5, 0.5, 0.4]]; // Pa, Sa, Sa, low Sa
+  strings.forEach(([f, amp, pan], si) => {
+    const q = Math.round(f * T) / T; // whole cycles in the loop -> no click when it repeats
+    const sum = oc.createGain(); sum.gain.value = 0;
+    const lfo = oc.createOscillator(); lfo.frequency.value = (si + 1) / T; // breathing swell, also whole cycles
+    const lg = oc.createGain(); lg.gain.value = amp * 0.35; lfo.connect(lg); lg.connect(sum.gain);
+    const dc = oc.createConstantSource(); dc.offset.value = amp * 0.6; dc.connect(sum.gain);
+    for (let h = 1; h <= 8; h++) {
+      const o = oc.createOscillator(); o.frequency.value = q * h;
+      const g = oc.createGain(); g.gain.value = 1 / Math.pow(h, 1.25) * (h === 1 ? 1 : 0.8);
+      o.connect(g); g.connect(sum); o.start(0); o.stop(T);
+    }
+    const p = oc.createStereoPanner(); p.pan.value = pan;
+    sum.connect(p); p.connect(oc.destination);
+    lfo.start(0); dc.start(0); lfo.stop(T); dc.stop(T);
+  });
+  const buf = await oc.startRendering();
+  let pk = 0;
+  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= 0.5 / pk; }
+  return buf;
+}
 const Drone = {
-  nodes: [], on: false,
-  start(saFreq) {
+  on: false, src: null, gain: null,
+  async start(saFreq) {
     this.stop();
-    const ctx = ac();
-    const master = ctx.createGain(); master.gain.value = 0.0;
-    master.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.8);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2500;
-    master.connect(lp); lp.connect(ctx.destination);
-    const base = saFreq / 2;
-    // mandra Pa, Sa, Pa, Sa' (like a tanpura / shruthi box)
-    [[base * 0.75, 0.5], [base, 0.7], [base * 1.5, 0.5], [base * 2, 0.35]].forEach(([f, g], i) => {
-      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = (i - 1.5) * 1.5;
-      const og = ctx.createGain(); og.gain.value = g * 0.25;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.15 + i * 0.07;
-      const lg = ctx.createGain(); lg.gain.value = g * 0.12; lfo.connect(lg); lg.connect(og.gain);
-      o.connect(og); og.connect(master); o.start(); lfo.start();
-      this.nodes.push(o, lfo);
-    });
-    this.nodes.push(master);
-    this.master = master;
     this.on = true;
+    const key = Math.round(saFreq * 10);
+    if (!DRONES.has(key)) DRONES.set(key, renderDrone(saFreq));
+    const buf = await DRONES.get(key);
+    if (!this.on) return;
+    const ctx = ac();
+    this.src = ctx.createBufferSource(); this.src.buffer = buf; this.src.loop = true;
+    this.gain = ctx.createGain(); this.gain.gain.setValueAtTime(0, ctx.currentTime); this.gain.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 1.2);
+    this.src.connect(this.gain); this.gain.connect(ac().destination); this.src.start();
   },
   stop() {
-    this.nodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
-    if (this.master) this.master.disconnect();
-    this.nodes = []; this.on = false;
+    this.on = false;
+    if (this.src) {
+      const ctx = ac(), g = this.gain, s = this.src;
+      g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setValueAtTime(g.gain.value, ctx.currentTime); g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3);
+      setTimeout(() => { try { s.stop(); } catch (e) {} }, 400);
+    }
+    this.src = null;
   }
 };
 

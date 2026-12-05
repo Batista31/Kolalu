@@ -74,3 +74,30 @@ async function aiAsk(question, context) {
     system: notationSystemPrompt() + '\nAnswer concisely in plain text, suitable for a phone screen. Use the notation format above when writing swaras.',
   });
 }
+
+// ---------- Import the student's own notation (PDF / photo / text, any script) ----------
+const IMPORT_RULES = `You convert a flute student's OWN swara notation into app notation. Transcribe EXACTLY what is written:
+never replace it with a different or "better known" version of the song, never add, drop or correct notes.
+The notation may be handwritten and in any script. Swara syllables:
+Kannada ಸ ರಿ ಗ ಮ ಪ ದ/ಧ ನಿ · Devanagari स रे/रि ग म प ध नि · Tamil ஸ/ச ரி க ம ப த/த நி · Telugu స రి గ మ ప ద/ధ ని · Malayalam സ രി ഗ മ പ ധ നി · English Sa Ri/Re Ga Ma Pa Da/Dha Ni.
+Output tokens: S R G M P D N with the variant number (R1 R2 R3 G1 G2 G3 M1 M2 D1 D2 D3 N1 N2 N3).
+- If a scale is written at the top (e.g. ಸ ರಿ² ಗ³ ಮ¹ ಪ ದ² ನಿ³ ಸ), use those variants for every note and return it in "scale" as tokens (e.g. "S R2 G3 M1 P D2 N3 S'"). Do not include the scale as a notation line.
+- A long vowel (ಸಾ, पा, ரா, సా, ദാ …) or a dash "-" after a note = hold one extra beat: write "," after the note.
+- A dot ABOVE a letter = high octave: add ' (S'). A dot BELOW = low octave: add . (N.).
+- Gaps between groups of notes = bar: write "|". End each written line with "||".
+- A bracket with a number next to some lines (e.g. "} 2") = repeat those lines that many times: set "repeat" on each of those lines. Do not write them out twice.
+- Keep one output line per written line, in the same order.
+- If a word is unclear, give your best reading and mention it in "notes".`;
+const IMPORT_SCHEMA = `Return JSON: {"title": string (song name if written or recognisable, else ""), "language": string, "scale": string, "raaga": string (Carnatic name matching the scale, or ""),
+"lines": [{"original": string (the line exactly as written, in its original script), "notation": string, "repeat": number}], "notes": string}`;
+
+async function aiImportNotation(fileOrText) {
+  const parts = [];
+  if (typeof fileOrText === 'string') parts.push({ text: 'Notation text:\n' + fileOrText });
+  else {
+    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(fileOrText); });
+    parts.push({ inline_data: { mime_type: fileOrText.type || 'application/pdf', data: b64 } });
+  }
+  parts.push({ text: IMPORT_SCHEMA });
+  return AI.call(parts, { system: IMPORT_RULES });
+}

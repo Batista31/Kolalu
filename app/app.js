@@ -17,7 +17,8 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pc12 = s => ((s % 12) + 12) % 12;
-const semiFreq = semi => Settings.saFreq * Math.pow(2, semi / 12);
+// Playback uses the standard shruthi pitch (E = 659.25 Hz, D# = 622.25 Hz); listening uses your calibrated Sa.
+const semiFreq = semi => SHRUTHIS[Settings.shruthi].freq5 * Math.pow(2, Settings.oct) * Math.pow(2, semi / 12);
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
 function loading(text) { return `<div class="loading"><span class="spinner"></span>${esc(text)}</div>`; }
 
@@ -88,13 +89,16 @@ function breathText(semi) { return breathFor(semi).text; }
 
 // Notation: plain letters, coloured by fingering. Tap any swara for details.
 function notationHTML(events, spelling, idxBase = 0) {
-  let i = idxBase;
-  return '<div class="notation">' + events.map(e => {
-    if (e.type === 'bar') return `<span class="bar${e.double ? ' double' : ''}"></span>`;
-    const tok = e.tok || noteName(e.semi, spelling);
-    const h = `<span class="n" data-i="${i}" data-semi="${e.semi}" data-tok="${tok}">${swaraHTML(e.semi, { [pc12(e.semi)]: tok })}${e.dur > 1 ? `<span class="hold">${','.repeat(e.dur - 1)}</span>` : ''}</span>`;
-    i++; return h;
-  }).join('') + '</div>';
+  let i = idxBase; const parts = [];
+  events.forEach(e => {
+    if (e.type === 'break') { parts.push({ html: '<span class="line-break"></span>' }); return; }
+    if (e.type === 'bar') {
+      for (let k = parts.length - 1; k >= 0; k--) if (parts[k].note) { parts[k].bar = e.double || parts[k].bar === 'bd' ? 'bd' : 'b'; break; } else if (parts[k].html) break;
+      return;
+    }
+    parts.push({ note: true, i: i++, e, tok: e.tok || noteName(e.semi, spelling) });
+  });
+  return '<div class="notation">' + parts.map(p => p.html || `<span class="n${p.bar ? ' ' + p.bar : ''}" data-i="${p.i}" data-semi="${p.e.semi}" data-tok="${p.tok}">${swaraHTML(p.e.semi, { [pc12(p.e.semi)]: p.tok })}${p.e.dur > 1 ? `<span class="hold">${','.repeat(p.e.dur - 1)}</span>` : ''}</span>`).join('') + '</div>';
 }
 function bindNotation(root, opts = {}) {
   root.querySelectorAll('.n').forEach(n => n.onclick = () => openNoteSheet(+n.dataset.semi, n.dataset.tok, opts.onStart ? { onStart: () => opts.onStart(+n.dataset.i) } : {}));
@@ -235,8 +239,8 @@ $('#recPractice').onclick = () => openPlayer('My recording', recEvents, raagaSpe
 $('#recSave').onclick = () => {
   const title = prompt('Name this tune', 'My tune ' + new Date().toLocaleDateString());
   if (!title) return;
-  saveSong({ title, raaga: listenRaaga ? listenRaaga.name : '', lines: [{ cue: '', notation: eventsToNotation(recEvents, raagaSpelling(listenRaaga)) }] });
-  toast('Saved to Songs');
+  saveSong({ title, kind: 'recording', raaga: listenRaaga ? listenRaaga.name : '', lines: [{ cue: '', notation: eventsToNotation(recEvents, raagaSpelling(listenRaaga)) }] });
+  toast('Saved to your artifacts');
 };
 $('#recAI').onclick = async () => {
   const out = $('#recAIout'); out.innerHTML = loading('Finding the raaga…');
@@ -364,7 +368,7 @@ function showRaaga(r) {
     <button class="btn ghost" id="rMore" style="margin-top:14px">More songs and tips from AI</button>
     <div id="rMoreOut" class="answer"></div>`;
   bindNotation($('#rpBody'));
-  $('#rPractice').onclick = () => openPlayer(r.name, [...aro, { type: 'bar', double: true }, ...ava], sp);
+  $('#rPractice').onclick = () => openPlayer(r.name, [...aro, { type: 'bar', double: true }, { type: 'break' }, ...ava, { type: 'bar', double: true }], sp);
   $('#rListen').onclick = () => {
     const i = RAAGAS.indexOf(r);
     if (i >= 0) { $('#listenRaaga').value = i; $('#listenRaaga').onchange({ target: $('#listenRaaga') }); }
@@ -386,16 +390,17 @@ function showRaaga(r) {
 // ---------- PRACTICE PAGE ----------
 // Timeline: every note is a block whose width = how long to hold it.
 // Play along: the playhead only moves while you play the right swara; once you have held it long enough it moves on.
-const P = { events: [], notes: [], sp: null, idx: 0, mode: null, timers: [], starts: [], total: 0, progress: 0, raf: 0 };
+const P = { events: [], notes: [], sp: null, idx: 0, mode: null, timers: [], starts: [], total: 0, progress: 0, raf: 0, song: null };
 const PPB = 64; // pixels per beat
 const unitSec = () => 60 / +$('#pTempo').value;
 
-function openPlayer(title, events, spelling, extraHTML = '') {
+function openPlayer(title, events, spelling, song) {
   stopPlayer();
   P.events = events; P.sp = spelling || DEFAULT_SPELL; P.notes = events.filter(e => e.type === 'note'); P.idx = 0; P.progress = 0;
+  P.song = song || null;
+  $('#pOrig').hidden = !(P.song && P.song.id);
   $('#pTitle').textContent = title;
   $('#pSheet').innerHTML = notationHTML(events, P.sp);
-  $('#pExtra').innerHTML = extraHTML;
   const startFrom = i => { stopPlayer(); P.idx = i; P.progress = 0; markDone(); showCurrent(true); };
   bindNotation($('#pSheet'), { onStart: startFrom });
   buildTimeline(startFrom);
@@ -406,7 +411,7 @@ function openPlayer(title, events, spelling, extraHTML = '') {
 function buildTimeline(startFrom) {
   let beat = 0; const bars = [];
   P.starts = [];
-  P.events.forEach(e => { if (e.type === 'note') { P.starts.push(beat); beat += e.dur; } else if (beat > 0) bars.push(beat); });
+  P.events.forEach(e => { if (e.type === 'note') { P.starts.push(beat); beat += e.dur; } else if (e.type === 'bar' && beat > 0) bars.push(beat); });
   P.total = beat;
   const semis = P.notes.map(n => n.semi), lo = Math.min(...semis), hi = Math.max(...semis);
   const H = 148, pad = 16, bh = 30;
@@ -453,19 +458,26 @@ function setStatus(t, good) { const s = $('#pStatus'); s.innerHTML = t; s.classN
 function stopPlayer() {
   P.timers.forEach(clearTimeout); P.timers = [];
   cancelAnimationFrame(P.raf);
+  if (P.mode === 'play') stopTones();
   if (P.mode === 'follow') { Mic.stop(); listening = false; updateMicBtn(); }
   P.mode = null;
   $$('#tlTrack .tl-note').forEach(b => b.classList.remove('hit'));
   $('#pPlay').textContent = 'Listen'; $('#pFollow').textContent = 'Play along';
 }
 $('#pClose').onclick = () => { stopPlayer(); closePage('player'); };
+$('#pOrig').onclick = () => { const n = P.notes[Math.min(P.idx, P.notes.length - 1)]; if (P.song) openSongAudio(P.song, n && n.line != null ? n.line : 0); };
 $('#pTempo').oninput = () => { if (P.mode !== 'play') { showCurrent(); setTimeline(P.notes[P.idx] ? P.starts[P.idx] + Math.min(P.progress / unitSec(), P.notes[P.idx].dur) : P.total); } };
 
 // Listen: the app plays, the timeline scrolls in time
-$('#pPlay').onclick = () => {
+$('#pPlay').onclick = async () => {
   if (P.mode === 'play') return stopPlayer();
   stopPlayer(); P.mode = 'play'; $('#pPlay').textContent = 'Stop';
   const unit = unitSec();
+  // render every note first, so playback is smooth
+  setStatus('Getting the flute ready…');
+  await Promise.all(P.notes.map(n => prepareTone(semiFreq(n.semi), Math.max(0.15, n.dur * unit * 0.95))));
+  if (P.mode !== 'play') return;
+  setStatus('');
   const run = from => {
     P.idx = from; P.progress = 0; markDone();
     let t = 0;
@@ -536,43 +548,71 @@ function onPitchFollow(r) {
   showCurrent();
 }
 
-// ---------- SONGS ----------
+// ---------- SONGS / ARTIFACTS ----------
+// Every saved notation is an "artifact": kind = song | note | recording
 function getSongs() { try { return JSON.parse(localStorage.getItem('songs') || '[]'); } catch (e) { return []; } }
-function saveSong(s) { const all = getSongs(); s.id = s.id || Date.now(); const i = all.findIndex(x => x.id === s.id); if (i >= 0) all[i] = s; else all.unshift(s); localStorage.setItem('songs', JSON.stringify(all)); renderSaved(); return s; }
-function deleteSong(id) { localStorage.setItem('songs', JSON.stringify(getSongs().filter(s => s.id !== id))); renderSaved(); }
-function songSpelling(song) { const r = RAAGAS.find(x => song.raaga && x.name.toLowerCase() === String(song.raaga).toLowerCase()); return r ? raagaSpelling(r) : DEFAULT_SPELL; }
+function saveSong(s) {
+  const all = getSongs(); s.id = s.id || Date.now(); s.kind = s.kind || 'song'; s.saved = s.saved || new Date().toISOString();
+  const i = all.findIndex(x => x.id === s.id); if (i >= 0) all[i] = s; else all.unshift(s);
+  localStorage.setItem('songs', JSON.stringify(all)); renderSaved(); return s;
+}
+function deleteSong(id) { localStorage.setItem('songs', JSON.stringify(getSongs().filter(s => s.id !== id))); if (window.mediaDelete) mediaDelete(id); renderSaved(); }
+function songSpelling(song) {
+  if (song.scale) return raagaSpelling({ aro: song.scale, ava: '' });
+  const r = RAAGAS.find(x => song.raaga && x.name.toLowerCase() === String(song.raaga).toLowerCase());
+  return r ? raagaSpelling(r) : DEFAULT_SPELL;
+}
 function songEvents(song) {
-  const ev = [];
-  (song.lines || []).forEach(l => {
-    ev.push(...parseNotation(l.notation || ''));
-    const last = ev[ev.length - 1];
-    if (last && last.type === 'bar') last.double = true; else ev.push({ type: 'bar', double: true });
+  const ev = [], ctx = song.scale ? raagaSpellCtx({ aro: song.scale, ava: '' }) : null;
+  (song.lines || []).forEach((l, li) => {
+    const reps = Math.max(1, Math.min(8, +l.repeat || 1));
+    for (let r = 0; r < reps; r++) {
+      if (ev.length) ev.push({ type: 'break' });
+      parseNotation(l.notation || '', ctx).forEach(e => ev.push({ ...e, line: li }));
+      const last = ev[ev.length - 1];
+      if (last && last.type === 'bar') last.double = true; else ev.push({ type: 'bar', double: true });
+    }
   });
   return ev;
 }
-
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>';
 function songCard(song, unsaved) {
-  const sp = songSpelling(song);
+  const sp = songSpelling(song), ctx = song.scale ? raagaSpellCtx({ aro: song.scale, ava: '' }) : null;
   const div = document.createElement('div'); div.className = 'card'; div.style.cssText = 'margin-top:14px;animation:rise .45s var(--ease) both';
   let idx = 0;
   const conf = song.confidence && song.confidence !== 'high' ? `<span class="tag">${song.confidence === 'low' ? 'Rough guess' : 'Check by ear'}</span>` : '';
+  const lines = (song.lines || []).map((l, li) => {
+    const ev = parseNotation(l.notation || '', ctx);
+    const rep = +l.repeat > 1 ? ` <span class="tag">×${+l.repeat}</span>` : '';
+    const ready = song.media && l.t != null;
+    const h = `<div class="song-line"><div class="line-head"><span class="cue">${esc(l.cue || 'Line ' + (li + 1))}${rep}</span>
+      <button class="mini-btn${ready ? ' ready' : ''}" data-line="${li}">${PLAY_ICON} Song</button></div>
+      ${l.original ? `<div class="orig">${esc(l.original)}</div>` : ''}${notationHTML(ev, sp, idx)}</div>`;
+    idx += ev.filter(e => e.type === 'note').length; return h;
+  }).join('');
   div.innerHTML = `<div class="row"><div class="grow" style="font-family:var(--serif);font-size:22px;font-weight:600">${esc(song.title || 'Untitled')}</div>${conf}</div>
-    <div class="small muted">${[song.raaga, song.tala, 'Sa = ' + Settings.shruthi].filter(Boolean).map(esc).join(' · ')}</div>
-    ${(song.lines || []).map(l => { const ev = parseNotation(l.notation || ''); const h = `<div class="song-line">${l.cue ? `<div class="cue">${esc(l.cue)}</div>` : ''}${notationHTML(ev, sp, idx)}</div>`; idx += ev.filter(e => e.type === 'note').length; return h; }).join('')}
+    <div class="small muted">${[song.raaga, song.tala, song.language, 'Sa = ' + Settings.shruthi].filter(Boolean).map(esc).join(' · ')}</div>
+    ${lines}
+    ${song.notes ? `<p class="small muted" style="white-space:pre-wrap">${esc(song.notes)}</p>` : ''}
     ${song.tips ? `<details style="margin-top:10px"><summary class="small">Playing tips</summary><div class="small muted" style="white-space:pre-wrap;margin-top:8px">${esc(song.tips)}</div></details>` : ''}
     <div class="row" style="margin-top:14px">
       <button class="btn dark grow" data-a="play">Practise</button>
-      ${unsaved ? '<button class="btn" data-a="save">Save</button>' : '<button class="btn" data-a="del">Delete</button>'}
+      ${unsaved ? '<button class="btn grow" data-a="save">Save as artifact</button>' : '<button class="btn" data-a="export">Export</button>'}
       <button class="btn" data-a="edit">Edit</button>
+      ${unsaved ? '' : '<button class="btn" data-a="del">Delete</button>'}
     </div>`;
   bindNotation(div);
-  div.querySelector('[data-a=play]').onclick = () => openPlayer(song.title || 'Song', songEvents(song), sp);
-  const sv = div.querySelector('[data-a=save]'); if (sv) sv.onclick = () => { saveSong(song); toast('Saved'); sv.remove(); };
-  const dl = div.querySelector('[data-a=del]'); if (dl) dl.onclick = () => { if (confirm('Delete "' + song.title + '"?')) deleteSong(song.id); };
-  div.querySelector('[data-a=edit]').onclick = () => editSong(song);
+  div.querySelectorAll('.mini-btn[data-line]').forEach(b => b.onclick = () => openSongAudio(song, +b.dataset.line));
+  div.querySelector('[data-a=play]').onclick = () => openPlayer(song.title || 'Song', songEvents(song), sp, song);
+  const sv = div.querySelector('[data-a=save]');
+  if (sv) sv.onclick = () => { saveSong(song); toast('Saved to your artifacts'); sv.outerHTML = '<button class="btn" disabled>Saved</button>'; };
+  const ex = div.querySelector('[data-a=export]'); if (ex) ex.onclick = () => exportArtifact(song);
+  const dl = div.querySelector('[data-a=del]');
+  if (dl) dl.onclick = () => { if (confirm('Delete "' + song.title + '"?')) { deleteSong(song.id); div.remove(); if ($('#artPage').classList.contains('show')) closePage('artPage'); } };
+  div.querySelector('[data-a=edit]').onclick = () => editSong(song, div);
   return div;
 }
-function editSong(song) {
+function editSong(song, near) {
   const s = song || { title: '', raaga: '', lines: [] };
   const text = (s.lines || []).map(l => (l.cue ? '# ' + l.cue + '\n' : '') + l.notation).join('\n');
   const wrap = document.createElement('div'); wrap.className = 'card'; wrap.style.animation = 'rise .4s var(--ease) both';
@@ -581,28 +621,28 @@ function editSong(song) {
     <textarea class="eText" style="margin-top:8px;min-height:170px" placeholder="S R G P , D | S' , D P ||">${esc(text)}</textarea>
     <p class="small muted">Use S R G M P D N. Add ' for high (S') and . for low (P.). A comma holds the note and | marks a bar. Lines starting with # are lyric cues. You can add a number (R1, G2, M2, D1, N3) when the swara isn't the usual one.</p>
     <div class="row"><button class="btn dark grow eSave">Save</button><button class="btn eCancel">Cancel</button></div>`;
-  $('nav.tabs button[data-tab=songs]').click();
-  $('#savedSongs').prepend(wrap); wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (near && near.parentElement) near.before(wrap);
+  else { $('nav.tabs button[data-tab=songs]').click(); $('#savedSongs').prepend(wrap); }
+  wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
   wrap.querySelector('.eCancel').onclick = () => wrap.remove();
   wrap.querySelector('.eSave').onclick = () => {
     const lines = []; let cue = '';
     wrap.querySelector('.eText').value.split('\n').forEach(L => { L = L.trim(); if (!L) return; if (L.startsWith('#')) cue = L.slice(1).trim(); else { lines.push({ cue, notation: L }); cue = ''; } });
-    saveSong({ ...s, title: wrap.querySelector('.eTitle').value || 'Untitled', raaga: wrap.querySelector('.eRaaga').value, lines });
+    const old = s.lines || [];
+    const saved = saveSong({ ...s, title: wrap.querySelector('.eTitle').value || 'Untitled', raaga: wrap.querySelector('.eRaaga').value,
+      lines: lines.map((l, i) => ({ ...(old[i] || {}), ...l })) });
+    Object.assign(s, saved);
     toast('Saved');
+    if (near && near.parentElement) near.replaceWith(songCard(saved, false));
+    wrap.remove();
   };
 }
 function renderSaved() {
   const host = $('#savedSongs'); host.innerHTML = '';
   const all = getSongs();
-  if (!all.length) { host.innerHTML = '<p class="sub">Songs you save appear here.</p>'; return; }
-  const list = document.createElement('div'); list.className = 'list';
-  all.forEach((s, i) => {
-    const row = document.createElement('div'); row.className = 'item'; row.style.setProperty('--i', i);
-    row.innerHTML = `<div class="grow"><div class="name" style="font-size:17px">${esc(s.title)}</div><div class="small muted">${esc(s.raaga || '')}</div></div><span class="chev">›</span>`;
-    row.onclick = () => { const c = songCard(s, false); list.after(c); c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-    list.appendChild(row);
-  });
-  host.appendChild(list);
+  if (window.renderArtifacts) renderArtifacts();
+  if (!all.length) { host.innerHTML = '<p class="sub">Songs and notes you save appear here.</p>'; return; }
+  host.appendChild(artifactList(all.slice(0, 3)));
 }
 $('#newSongBtn').onclick = () => editSong(null);
 
@@ -718,18 +758,19 @@ function renderFingerEdit() {
 $('#fingerReset').onclick = () => { if (confirm('Reset all fingerings?')) { localStorage.removeItem('fingering'); renderFingerEdit(); renderNotesGrid(); } };
 
 function refreshAll() { refreshHeader(); renderNotesGrid(); renderSettings(); renderRaagaList(); lastShown = null; }
-refreshAll(); renderSaved();
+refreshAll();
 window.addEventListener('resize', () => { refreshHeader(); setSeg($('#sthayiSeg'), 'o', notesOct); renderSettings(); });
 
 // Android back button (in the APK): close the top-most sheet / page first. Returns true if something closed.
-window.venuBack = () => {
+window.kolaluBack = () => {
   if ($('#sheet').classList.contains('show')) { closeSheet(); return true; }
   if ($('#player').classList.contains('show')) { stopPlayer(); closePage('player'); return true; }
-  if ($('#raagaPage').classList.contains('show')) { closePage('raagaPage'); return true; }
+  for (const id of ['artPage', 'raagaPage', 'profilePage']) if ($('#' + id).classList.contains('show')) { closePage(id); return true; }
   const listen = $('nav.tabs button[data-tab=listen]');
   if (!listen.classList.contains('active')) { listen.click(); return true; }
   return false;
 };
+window.venuBack = window.kolaluBack;
 
-const IN_APK = navigator.userAgent.includes('VenuApp');
+const IN_APK = /KolaluApp|VenuApp/.test(navigator.userAgent);
 if (!IN_APK && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

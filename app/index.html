@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#efe6d4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Venu – Flute Sargam</title>
+<title>Kolalu – Flute Sargam</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,9 +14,10 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand">Venu<small id="hdrRaaga"></small></div>
+  <div class="brand">Kolalu<small id="hdrRaaga"></small></div>
   <div class="seg" id="shruthiTop"><span class="thumb"></span><button data-s="E">E</button><button data-s="D#">D#</button></div>
   <button class="pill" id="droneBtn">Drone</button>
+  <button class="avatar-btn" id="profileBtn" aria-label="Profile"></button>
 </header>
 
 <main>
@@ -83,9 +84,9 @@
     <button class="btn dark block" id="songGo" style="margin-top:10px">Get notation</button>
     <div id="songOut"></div>
 
-    <h3>My songs</h3>
+    <h3>Your artifacts</h3>
     <div id="savedSongs"></div>
-    <button class="btn ghost" id="newSongBtn" style="margin-top:10px">Write notation</button>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="newSongBtn">Write notation</button><span class="grow"></span><button class="btn ghost" id="openArtifacts">See all ›</button></div>
 
     <h3>More</h3>
     <div class="card">
@@ -164,27 +165,75 @@
 </div>
 
 <!-- Practice page -->
-<div class="page up" id="player">
+<div class="page up player" id="player">
   <div class="phead"><button class="icon-btn" id="pClose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="t" id="pTitle"></div><button class="pill" id="pDrone">Drone</button></div>
+  <div class="pbody">
+    <div class="stage">
+      <div class="tl" id="pTL"><div class="tl-track" id="tlTrack"></div><div class="tl-head"></div><div class="tl-time" id="tlTime"></div></div>
+      <div class="now-row">
+        <div class="big" id="pNow"></div>
+        <div class="now-info"><div id="pFinger"></div><div class="breath" id="pBreath"></div><div class="next" id="pNext"></div></div>
+      </div>
+      <div class="status" id="pStatus"></div>
+    </div>
+    <div class="sheet-area"><div id="pSheet"></div></div>
+    <div class="controls">
+      <div class="row">
+        <button class="btn grow" id="pPlay">Listen</button>
+        <button class="btn dark grow" id="pFollow">Play along</button>
+        <button class="btn" id="pOrig" hidden>Original</button>
+      </div>
+      <div class="row tempo"><span class="small muted">Slow</span><input type="range" id="pTempo" min="30" max="160" value="70" class="grow" style="width:auto"><span class="small muted">Fast</span>
+        <label class="inline"><input type="checkbox" id="pLoop"> Loop</label></div>
+    </div>
+  </div>
+</div>
+
+<!-- Profile: Notes + Artifacts -->
+<div class="page" id="profilePage">
+  <div class="phead"><button class="icon-btn" data-close="profilePage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="t">Profile</div></div>
   <main>
-    <div class="tl" id="pTL"><div class="tl-track" id="tlTrack"></div><div class="tl-head"></div><div class="tl-time" id="tlTime"></div></div>
-    <div class="now">
-      <div class="big" id="pNow"></div>
-      <div id="pFinger"></div>
-      <div class="breath" id="pBreath"></div>
-      <div class="next" id="pNext"></div>
+    <div class="profile-head"><div class="avatar" id="pfAvatar"></div><input type="text" id="pfName" class="name-input" placeholder="Your name"></div>
+    <div class="seg wide" id="pfSeg"><span class="thumb"></span><button data-v="notes" class="on">Notes</button><button data-v="artifacts">Artifacts</button></div>
+
+    <div id="pfNotes">
+      <h3>Import your notation</h3>
+      <div class="card">
+        <p class="sub" style="margin-top:0">Upload a PDF or photo of your notes in any language (Kannada, Hindi, Tamil, Telugu, Malayalam, English). It is converted exactly as written.</p>
+        <input type="file" id="noteFile" accept="application/pdf,image/*">
+        <button class="btn dark block" id="noteConvertFile" style="margin-top:10px">Convert to app music</button>
+        <details style="margin-top:14px">
+          <summary class="small">Or type or paste text</summary>
+          <div>
+            <textarea id="noteText" style="margin-top:10px" placeholder="ಸ ರಿ² ಗ³ ಮ¹ ಪ ದ² ನಿ³ ಸ&#10;ರಿಗ-ರಿಗ-ರಿರಿಗಮರಿಗ-"></textarea>
+            <div class="row" style="margin-top:10px"><button class="btn grow" id="noteConvertText">Convert</button><button class="btn dark grow" id="noteConvertTextAI">Convert with AI</button></div>
+          </div>
+        </details>
+        <div id="noteOut"></div>
+      </div>
+      <h3>My notes</h3>
+      <div id="notesList"></div>
     </div>
-    <div class="status" id="pStatus"></div>
-    <div class="row" style="margin:14px 0 10px">
-      <button class="btn grow" id="pPlay">Listen</button>
-      <button class="btn dark grow" id="pFollow">Play along</button>
+
+    <div id="pfArtifacts" hidden>
+      <h3>Saved artifacts</h3>
+      <div id="artList"></div>
+      <div class="row" style="margin-top:12px">
+        <label class="btn grow" for="artImport">Import file</label><input type="file" id="artImport" accept=".html,.htm,.json,text/html,application/json" hidden>
+        <button class="btn grow" id="artBackup">Back up all</button>
+      </div>
+      <p class="small muted">Export any artifact as a page you can open anywhere or send to someone. Import puts it back into the app.</p>
     </div>
-    <div class="row"><span class="small muted">Slow</span><input type="range" id="pTempo" min="30" max="160" value="70" class="grow" style="width:auto"><span class="small muted">Fast</span>
-      <label class="inline" style="margin-left:6px"><input type="checkbox" id="pLoop"> Loop</label></div>
-    <div class="card" style="margin-top:16px"><div id="pSheet"></div></div>
-    <div id="pExtra"></div>
   </main>
 </div>
+
+<!-- Artifact page -->
+<div class="page" id="artPage">
+  <div class="phead"><button class="icon-btn" data-close="artPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="t" id="artTitle"></div></div>
+  <main id="artBody"></main>
+</div>
+
+<audio id="songAudio" preload="auto" hidden></audio>
 
 <!-- Note detail sheet -->
 <div class="scrim" id="scrim"></div>
@@ -196,5 +245,6 @@
 <script src="audio.js"></script>
 <script src="ai.js"></script>
 <script src="app.js"></script>
+<script src="library.js"></script>
 </body>
 </html>
